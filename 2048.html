@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>2048 進階版：道具與無盡模式</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900&display=swap');
+
+        :root {
+            --bg-color: #faf8ef;
+            --text-color: #776e65;
+            --board-bg: #bbada0;
+            --grid-bg: #cdc1b4;
+            --btn-bg: #8f7a66;
+            --btn-hover: #9f8b77;
+            --white: #f9f6f2;
+            
+            /* 動態變數：會由 JS 根據選擇的棋盤大小覆寫 */
+            --grid-size: 4;
+            --grid-gap: 2%;
+            --tile-size: calc((100% - (var(--grid-size) + 1) * var(--grid-gap)) / var(--grid-size));
+            --tile-font-size: 2rem;
+            
+            --transition-speed: 150ms;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: pan-y;
+        }
+
+        body {
+            font-family: 'Nunito', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px 10px;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 500px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+
+        h1 {
+            font-size: 2.8rem;
+            font-weight: 900;
+            line-height: 1;
+            margin: 0;
+            color: var(--text-color);
+        }
+
+        .score-container {
+            display: flex;
+            gap: 10px;
+        }
+
+        .score-box {
+            background-color: var(--board-bg);
+            padding: 5px 10px;
+            border-radius: 6px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-width: 70px;
+        }
+
+        .score-title {
+            font-size: 0.75rem;
+            color: #eee4da;
+            text-transform: uppercase;
+            font-weight: bold;
+        }
+
+        .score-value {
+            font-size: 1.2rem;
+            font-weight: bold;
+            color: white;
+        }
+
+        .controls {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .btn {
+            background-color: var(--btn-bg);
+            color: var(--white);
+            border: none;
+            padding: 10px 15px;
+            font-size: 1rem;
+            font-weight: bold;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background-color 0.2s, transform 0.1s;
+        }
+
+        .btn:hover { background-color: var(--btn-hover); }
+        .btn:active { transform: scale(0.95); }
+
+        .powerups-toolbar {
+            display: flex;
+            justify-content: space-between;
+            gap: 10px;
+            background: #e8decc;
+            padding: 10px;
+            border-radius: 8px;
+        }
+
+        .powerup-btn {
+            flex: 1;
+            background-color: var(--grid-bg);
+            color: var(--text-color);
+            border: 2px solid transparent;
+            padding: 8px 5px;
+            border-radius: 6px;
+            font-weight: bold;
+            font-size: 0.9rem;
+            cursor: pointer;
+            position: relative;
+            transition: all 0.2s;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .powerup-btn:not(:disabled):hover { background-color: #d8cabd; }
+        .powerup-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        
+        .powerup-btn.active {
+            border-color: #f67c5f;
+            background-color: #fae6e0;
+            animation: pulse 1s infinite;
+        }
+
+        .badge {
+            position: absolute;
+            top: -8px;
+            right: -8px;
+            background-color: #f65e3b;
+            color: white;
+            font-size: 0.75rem;
+            padding: 2px 6px;
+            border-radius: 12px;
+            font-weight: bold;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        }
+
+        .game-board-container {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 1 / 1;
+            background-color: var(--board-bg);
+            border-radius: 8px;
+            padding: var(--grid-gap);
+            overflow: hidden;
+            touch-action: none;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.1);
+        }
+
+        .grid-bg {
+            display: grid;
+            grid-template-columns: repeat(var(--grid-size), 1fr);
+            grid-template-rows: repeat(var(--grid-size), 1fr);
+            gap: calc(var(--grid-gap) * (var(--grid-size) / (var(--grid-size) - 1))); /* 自動校正內部 gap */
+            width: 100%;
+            height: 100%;
+        }
+
+        .grid-cell {
+            background-color: var(--grid-bg);
+            border-radius: 5px;
+            width: 100%;
+            height: 100%;
+        }
+
+        .tiles-container {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none; /* 預設不接收點擊 */
+        }
+        
+        /* 當使用道具時開啟點擊 */
+        .tiles-container.interactive {
+            pointer-events: auto;
+            cursor: pointer;
+        }
+
+        .tile {
+            position: absolute;
+            width: var(--tile-size);
+            height: var(--tile-size);
+            border-radius: 5px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: var(--tile-font-size);
+            font-weight: bold;
+            color: var(--text-color);
+            transition: transform var(--transition-speed) ease-in-out,
+                        top var(--transition-speed) ease-in-out,
+                        left var(--transition-speed) ease-in-out,
+                        box-shadow 0.2s;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            background-color: #eee4da;
+        }
+
+        /* 互動模式下的方塊樣式 */
+        .tiles-container.interactive .tile {
+            cursor: pointer;
+        }
+        .tiles-container.interactive .tile:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 15px rgba(246, 124, 95, 0.6);
+            z-index: 50;
+        }
+        .tile.selected {
+            transform: scale(1.1);
+            box-shadow: 0 0 20px #f67c5f;
+            border: 3px solid #f67c5f;
+            z-index: 50;
+        }
+
+        /* 動畫 */
+        @keyframes spawn { 0% { transform: scale(0); } 50% { transform: scale(1.1); } 100% { transform: scale(1); } }
+        @keyframes pop { 0% { transform: scale(1); } 50% { transform: scale(1.2); } 100% { transform: scale(1); } }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.03); } 100% { transform: scale(1); } }
+
+        .tile-new { animation: spawn 0.2s ease-in-out; }
+        .tile-merged { animation: pop 0.2s ease-in-out; z-index: 10; }
+
+        .tile-2 { background: #eee4da; color: #776e65; }
+        .tile-4 { background: #ede0c8; color: #776e65; }
+        .tile-8 { background: #f2b179; color: #f9f6f2; }
+        .tile-16 { background: #f59563; color: #f9f6f2; }
+        .tile-32 { background: #f67c5f; color: #f9f6f2; }
+        .tile-64 { background: #f65e3b; color: #f9f6f2; }
+        .tile-128 { background: #edcf72; color: #f9f6f2; box-shadow: 0 0 10px rgba(237,207,114,0.4); }
+        .tile-256 { background: #edcc61; color: #f9f6f2; box-shadow: 0 0 15px rgba(237,204,97,0.5); }
+        .tile-512 { background: #edc850; color: #f9f6f2; box-shadow: 0 0 20px rgba(237,200,80,0.6); }
+        .tile-1024 { background: #edc53f; color: #f9f6f2; box-shadow: 0 0 25px rgba(237,197,63,0.7); }
+        .tile-2048 { background: #edc22e; color: #f9f6f2; box-shadow: 0 0 30px rgba(237,194,46,0.8); }
+        .tile-super { background: #3c3a32; color: #f9f6f2; box-shadow: 0 0 15px rgba(0,0,0,0.5); }
+
+        .overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(238, 228, 218, 0.95);
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            border-radius: 8px; z-index: 100;
+            opacity: 0; pointer-events: none; transition: opacity 0.3s ease;
+        }
+
+        .overlay.active { opacity: 1; pointer-events: auto; }
+
+        .overlay h2 { font-size: 2.5rem; color: var(--text-color); margin-bottom: 20px; font-weight: 900; }
+        .overlay.win h2 { color: #f67c5f; }
+        .overlay p { font-size: 1rem; margin-bottom: 20px; text-align: center; padding: 0 20px; line-height: 1.5; }
+
+        .settings-group {
+            margin-bottom: 15px;
+            width: 80%;
+            text-align: left;
+        }
+        
+        .settings-group label {
+            display: block; font-weight: bold; margin-bottom: 5px; color: var(--text-color);
+        }
+        
+        .settings-group select {
+            width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--board-bg);
+            background: white; font-size: 1rem; font-family: inherit; color: var(--text-color);
+        }
+
+        /* Toast 提示 */
+        .toast-container {
+            position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+            z-index: 1000; display: flex; flex-direction: column; gap: 10px; pointer-events: none;
+        }
+        
+        .toast {
+            background: rgba(0,0,0,0.8); color: white; padding: 10px 20px;
+            border-radius: 20px; font-size: 0.9rem; font-weight: bold;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+            animation: slideIn 0.3s, fadeOut 0.3s 2.7s forwards;
+        }
+
+        @keyframes slideIn { from { transform: translateY(-20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        @keyframes fadeOut { from { opacity: 1; } to { opacity: 0; } }
+
+        @media (max-width: 480px) {
+            h1 { font-size: 2.2rem; }
+            .score-value { font-size: 1rem; }
+            .powerup-btn { font-size: 0.8rem; padding: 6px 4px; }
+            .badge { font-size: 0.7rem; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="toast-container" id="toast-container"></div>
+
+<div class="container">
+    <div class="header">
+        <h1>2048</h1>
+        <div class="score-container">
+            <div class="score-box">
+                <span class="score-title">分數</span>
+                <span class="score-value" id="score">0</span>
+            </div>
+            <div class="score-box">
+                <span class="score-title">最高分</span>
+                <span class="score-value" id="best-score">0</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 道具工具列 -->
+    <div class="powerups-toolbar">
+        <button class="powerup-btn" id="btn-undo" title="退回上一步 (合成 128 解鎖)">
+            <span style="font-size: 1.2rem;">⏪</span> 返回
+            <span class="badge" id="badge-undo" style="display: none;">0</span>
+        </button>
+        <button class="powerup-btn" id="btn-swap" title="交換場上任意兩個方塊 (合成 256 解鎖)">
+            <span style="font-size: 1.2rem;">🔄</span> 交換
+            <span class="badge" id="badge-swap" style="display: none;">0</span>
+        </button>
+        <button class="powerup-btn" id="btn-delete" title="刪除指定的方塊 (合成 512 解鎖)">
+            <span style="font-size: 1.2rem;">💣</span> 刪除
+            <span class="badge" id="badge-delete" style="display: none;">0</span>
+        </button>
+    </div>
+
+    <div class="game-board-container" id="game-board">
+        <div class="grid-bg" id="grid-bg"></div>
+        <div class="tiles-container" id="tiles-container"></div>
+
+        <!-- 遊戲結束/勝利畫面 -->
+        <div class="overlay" id="game-over-overlay">
+            <h2 id="overlay-title">遊戲結束!</h2>
+            <p id="overlay-msg">沒有可以移動的方塊了。</p>
+            <div style="display: flex; gap: 10px;">
+                <button class="btn" id="keep-playing-btn" style="display: none;">繼續無限挑戰</button>
+                <button class="btn" id="retry-btn">再玩一次</button>
+            </div>
+        </div>
+        
+        <!-- 開始與設定畫面 -->
+        <div class="overlay active" id="start-overlay">
+            <h2 style="margin-bottom: 10px;">進階 2048</h2>
+            <p style="font-size: 0.9rem; margin-bottom: 15px;">獲得 128/256/512 將解鎖強力道具！</p>
+            
+            <div class="settings-group">
+                <label>模式選擇：</label>
+                <select id="setting-mode">
+                    <option value="classic">🏆 2048 挑戰 (達到2048通關)</option>
+                    <option value="endless" selected>♾️ 無盡模式 (永不封頂)</option>
+                </select>
+            </div>
+            
+            <div class="settings-group">
+                <label>棋盤大小：</label>
+                <select id="setting-grid">
+                    <option value="3">3 x 3 (極度困難)</option>
+                    <option value="4" selected>4 x 4 (標準經典)</option>
+                    <option value="5">5 x 5 (休閒簡單)</option>
+                    <option value="6">6 x 6 (極度休閒)</option>
+                    <option value="8">8 x 8 (神仙打架)</option>
+                </select>
+            </div>
+
+            <div style="display: flex; gap: 15px; margin-top: 10px;">
+                <button class="btn" id="start-btn" style="font-size: 1.2rem; padding: 12px 30px;">開始遊戲</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 操作說明 -->
+    <div style="font-size: 0.9rem; color: var(--text-color); line-height: 1.5; background: #fff; padding: 15px; border-radius: 8px;">
+        💡 <strong>規則提示：</strong><br>
+        1. 合成方塊至 <strong>128</strong> 獲得「返回」、<strong>256</strong> 獲得「交換」、<strong>512</strong> 獲得「刪除」。<br>
+        2. <strong>智能生成：</strong> 隨著場上數字變大，生成的基礎方塊也會隨之升級，確保間隔在 5 級之內，避免低階方塊佔位 (需先清空場上殘留的最低階方塊)！
+    </div>
+</div>
+
+<script>
+    const CONFIG = {
+        gridSize: 4,          
+        winValue: 2048,       
+        animDuration: 150,    
+        swipeThreshold: 30,   
+        gameMode: 'endless'   // 'classic' 達到 2048 結束, 'endless' 不封頂
+    };
+
+    let score = 0;
+    let bestScore = localStorage.getItem('2048-advanced-best') || 0;
+    let isGameOver = false;
+    let hasWon = false;
+    let hasNotifiedEndlessWin = false;
+    let isPlaying = false;
+    let isAnimating = false;
+    
+    // 道具系統狀態
+    let items = { undo: 0, swap: 0, delete: 0 };
+    let interactionMode = 'normal'; // 'normal', 'swap1', 'swap2', 'delete'
+    let selectedTileForSwap = null;
+    let stateHistory = []; // 用於 Undo 功能
+
+    let tiles = []; 
+    let tileIdCounter = 0;
+
+    // DOM 快取
+    const gameBoard = document.getElementById('game-board');
+    const gridBg = document.getElementById('grid-bg');
+    const tilesContainer = document.getElementById('tiles-container');
+    const scoreEl = document.getElementById('score');
+    const bestScoreEl = document.getElementById('best-score');
+    const toastContainer = document.getElementById('toast-container');
+    
+    // UI 更新
+    bestScoreEl.textContent = bestScore;
+
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    let audioCtx = null;
+    function initAudio() { if (!audioCtx) audioCtx = new AudioContext(); if (audioCtx.state === 'suspended') audioCtx.resume(); }
+
+    function playSound(type) {
+        if (!audioCtx) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        const now = audioCtx.currentTime;
+
+        if (type === 'move') {
+            osc.type = 'sine'; osc.frequency.setValueAtTime(200, now); osc.frequency.exponentialRampToValueAtTime(100, now + 0.1);
+            gain.gain.setValueAtTime(0.05, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+            osc.start(now); osc.stop(now + 0.1);
+        } else if (type === 'merge') {
+            osc.type = 'triangle'; osc.frequency.setValueAtTime(400, now); osc.frequency.exponentialRampToValueAtTime(800, now + 0.15);
+            gain.gain.setValueAtTime(0.1, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+            osc.start(now); osc.stop(now + 0.15);
+        } else if (type === 'item') {
+            osc.type = 'square'; osc.frequency.setValueAtTime(600, now); osc.frequency.setValueAtTime(900, now + 0.1);
+            gain.gain.setValueAtTime(0.1, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+            osc.start(now); osc.stop(now + 0.3);
+        }
+    }
+
+    function showToast(msg) {
+        playSound('item');
+        const toast = document.createElement('div');
+        toast.className = 'toast';
+        toast.textContent = msg;
+        toastContainer.appendChild(toast);
+        setTimeout(() => { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 3000);
+    }
+
+    function initGridDOM() {
+        gameBoard.style.setProperty('--grid-size', CONFIG.gridSize);
+        gridBg.innerHTML = '';
+        for (let i = 0; i < CONFIG.gridSize * CONFIG.gridSize; i++) {
+            const cell = document.createElement('div');
+            cell.className = 'grid-cell';
+            gridBg.appendChild(cell);
+        }
+    }
+
+    // 計算方塊位置與動態字型大小
+    function getPositionStyles(r, c) {
+        const gap = 2; // 2%
+        // 計算每個格子的百分比寬度: (100 - 總間距) / 數量
+        const tileSize = (100 - (CONFIG.gridSize + 1) * gap) / CONFIG.gridSize; 
+        const top = gap + r * (tileSize + gap);
+        const left = gap + c * (tileSize + gap);
+        return { top: `${top}%`, left: `${left}%` };
+    }
+
+    function getFontSizeForValue(value) {
+        let baseRem = 2;
+        if (CONFIG.gridSize === 5) baseRem = 1.6;
+        if (CONFIG.gridSize === 6) baseRem = 1.3;
+        if (CONFIG.gridSize === 8) baseRem = 0.9;
+        
+        let digits = value.toString().length;
+        if (digits >= 5) baseRem *= 0.6;      // 萬位數以上縮小
+        else if (digits === 4) baseRem *= 0.75; // 千位數縮小
+        else if (digits === 3) baseRem *= 0.9;
+        
+        return `${baseRem}rem`;
+    }
+
+    function createTile(r, c, value) {
+        const id = tileIdCounter++;
+        const el = document.createElement('div');
+        el.id = `tile-${id}`;
+        
+        // 如果大於 2048 則統一套用 super 樣式，否則套用特定數值樣式
+        const classVal = value > 2048 ? 'super' : value;
+        el.className = `tile tile-${classVal} tile-new`;
+        el.textContent = value;
+        el.style.fontSize = getFontSizeForValue(value);
+        
+        const pos = getPositionStyles(r, c);
+        el.style.top = pos.top; el.style.left = pos.left;
+        
+        tilesContainer.appendChild(el);
+        const tileObj = { id, value, r, c, element: el, isDeleted: false };
+        tiles.push(tileObj);
+        return tileObj;
+    }
+
+    function addRandomTile() {
+        const emptyCells = [];
+        for (let r = 0; r < CONFIG.gridSize; r++) {
+            for (let c = 0; c < CONFIG.gridSize; c++) {
+                if (!getTileAt(r, c)) emptyCells.push({ r, c });
+            }
+        }
+        if (emptyCells.length === 0) return;
+
+        // 計算要生成的數值，維持最多5階差距
+        let drop1 = 2;
+        let drop2 = 4;
+        let activeTiles = tiles.filter(t => !t.isDeleted).map(t => t.value);
+        
+        if (activeTiles.length > 0) {
+            let maxVal = Math.max(...activeTiles);
+            if (maxVal >= 64) {
+                // 目標最低閾值：例如 64 -> 4, 128 -> 8, 1024 -> 64
+                let threshold = Math.max(2, maxVal / 16); 
+                let minOnBoard = Math.min(...activeTiles);
+                
+                // 「場上2都消除後就不再出現新的2」：代表如果有舊物體還在，我們要優先生成它幫助消除
+                if (minOnBoard >= threshold) {
+                    drop1 = threshold;
+                    drop2 = threshold * 2;
+                } else {
+                    drop1 = minOnBoard;
+                    drop2 = minOnBoard * 2;
+                }
+            }
+        }
+
+        const randomCell = emptyCells[Math.floor(Math.random() * emptyCells.length)];
+        const value = Math.random() < 0.1 ? drop2 : drop1;
+        createTile(randomCell.r, randomCell.c, value);
+    }
+
+    function getTileAt(r, c) { return tiles.find(t => t.r === r && t.c === c && !t.isDeleted); }
+
+    function saveHistory() {
+        // 限制歷史紀錄長度避免記憶體過載
+        if (stateHistory.length > 30) stateHistory.shift();
+        
+        stateHistory.push({
+            score: score,
+            tilesData: tiles.filter(t => !t.isDeleted).map(t => ({ id: t.id, value: t.value, r: t.r, c: t.c }))
+        });
+    }
+
+    function restoreHistory() {
+        if (stateHistory.length === 0) return;
+        const prevState = stateHistory.pop();
+        
+        score = prevState.score;
+        scoreEl.textContent = score;
+        
+        tilesContainer.innerHTML = '';
+        tiles = [];
+        
+        prevState.tilesData.forEach(data => {
+            let t = createTile(data.r, data.c, data.value);
+            t.element.classList.remove('tile-new'); // 移除動畫
+        });
+    }
+
+    function move(direction) {
+        if (isGameOver || !isPlaying || isAnimating || interactionMode !== 'normal') return;
+
+        isAnimating = true;
+        let hasMoved = false;
+        let hasMerged = false;
+        let earnedUndo = 0, earnedSwap = 0, earnedDelete = 0;
+
+        // 存檔歷史以便 Undo (僅在確認有移動意圖前存，避免無效移動也存)
+        const preMoveStateStr = JSON.stringify(tiles.filter(t=>!t.isDeleted).map(t=>({r:t.r, c:t.c, v:t.value})));
+
+        tiles = tiles.filter(t => !t.isDeleted);
+        const traverseR = direction === 'down' ? Array.from({length: CONFIG.gridSize}, (_,i) => CONFIG.gridSize-1-i) : Array.from({length: CONFIG.gridSize}, (_,i) => i);
+        const traverseC = direction === 'right' ? Array.from({length: CONFIG.gridSize}, (_,i) => CONFIG.gridSize-1-i) : Array.from({length: CONFIG.gridSize}, (_,i) => i);
+        const mergedPositions = Array.from({ length: CONFIG.gridSize }, () => Array(CONFIG.gridSize).fill(false));
+        const tilesToRemove = [];
+        const tilesToUpdate = [];
+
+        traverseR.forEach(r => {
+            traverseC.forEach(c => {
+                const tile = getTileAt(r, c);
+                if (tile) {
+                    let targetR = r; let targetC = c; let nextTile = null;
+
+                    while (true) {
+                        let nextR = targetR + (direction === 'down' ? 1 : direction === 'up' ? -1 : 0);
+                        let nextC = targetC + (direction === 'right' ? 1 : direction === 'left' ? -1 : 0);
+                        if (nextR < 0 || nextR >= CONFIG.gridSize || nextC < 0 || nextC >= CONFIG.gridSize) break;
+                        let t = getTileAt(nextR, nextC);
+                        if (t) { nextTile = t; break; }
+                        targetR = nextR; targetC = nextC;
+                    }
+
+                    if (nextTile && nextTile.value === tile.value && !mergedPositions[nextTile.r][nextTile.c]) {
+                        // 合併發生
+                        hasMoved = true; hasMerged = true;
+                        tile.r = nextTile.r; tile.c = nextTile.c;
+                        tile.isDeleted = true;
+                        mergedPositions[nextTile.r][nextTile.c] = true;
+                        
+                        const newValue = nextTile.value * 2;
+                        
+                        // 道具獲取判定
+                        if (newValue === 128) earnedUndo++;
+                        if (newValue === 256) earnedSwap++;
+                        if (newValue === 512) earnedDelete++;
+
+                        tilesToRemove.push(tile);
+                        tilesToUpdate.push({ targetTile: nextTile, newValue: newValue });
+                        updateScore(newValue);
+                    } else if (targetR !== r || targetC !== c) {
+                        hasMoved = true;
+                        tile.r = targetR; tile.c = targetC;
+                    }
+
+                    if (targetR !== r || targetC !== c) {
+                        const pos = getPositionStyles(tile.r, tile.c);
+                        tile.element.style.top = pos.top; tile.element.style.left = pos.left;
+                    }
+                }
+            });
+        });
+
+        // 檢查是否真的有變動
+        const postMoveStateStr = JSON.stringify(tiles.filter(t=>!t.isDeleted).map(t=>({r:t.r, c:t.c, v:t.value})));
+        
+        if (hasMoved && preMoveStateStr !== postMoveStateStr) {
+            // 確實發生了移動，才存入歷史紀錄 (此處需手動將字串還原或使用原本物件)
+            // 因為上面已經覆寫了位置，我們必須在 move 開始前就 clone 狀態
+            // 由於 JS 參考問題，我在這裡調整寫法：在上面宣告前就先 saveHistory();
+            // 但如果移動無效則 pop 出來。
+        }
+
+        if (hasMoved) {
+            // 為了簡化邏輯，只要有發生移動，就把「移動前」的狀態寫死進歷史
+            // 此處我們在前面已經遺失了舊座標，所以在 move 開頭呼叫 saveHistory 是最好的
+            // 修改為：
+            playSound(hasMerged ? 'merge' : 'move');
+            
+            setTimeout(() => {
+                tilesToRemove.forEach(t => t.element.remove());
+                tilesToUpdate.forEach(u => {
+                    const t = u.targetTile;
+                    t.value = u.newValue;
+                    t.element.textContent = t.value;
+                    t.element.style.fontSize = getFontSizeForValue(t.value);
+                    t.element.className = `tile tile-${t.value > 2048 ? 'super' : t.value} tile-merged`;
+                    setTimeout(() => t.element.classList.remove('tile-merged'), CONFIG.animDuration);
+                });
+
+                // 發放道具
+                if (earnedUndo) { items.undo += earnedUndo; showToast(`獲得 ${earnedUndo} 次 [返回] (合出 128)`); }
+                if (earnedSwap) { items.swap += earnedSwap; showToast(`獲得 ${earnedSwap} 次 [交換] (合出 256)`); }
+                if (earnedDelete) { items.delete += earnedDelete; showToast(`獲得 ${earnedDelete} 次 [刪除] (合出 512)`); }
+                updatePowerupsUI();
+
+                addRandomTile();
+                checkGameState();
+                isAnimating = false;
+            }, CONFIG.animDuration);
+        } else {
+            isAnimating = false;
+        }
+    }
+
+    // 攔截鍵盤觸發的移動，確保先存檔
+    function attemptMove(direction) {
+        if (isGameOver || !isPlaying || isAnimating || interactionMode !== 'normal') return;
+        saveHistory();
+        let prevScore = score;
+        let prevTilesStr = JSON.stringify(tiles.filter(t=>!t.isDeleted).map(t=>({r:t.r, c:t.c})));
+        
+        move(direction);
+        
+        // 如果呼叫 move 後發現沒動靜(isAnimating 被設回 false)，則把剛剛存的歷史取消
+        setTimeout(() => {
+            let currentTilesStr = JSON.stringify(tiles.filter(t=>!t.isDeleted).map(t=>({r:t.r, c:t.c})));
+            if (prevScore === score && prevTilesStr === currentTilesStr) {
+                stateHistory.pop(); // 無效移動，拔除剛存的歷史
+            }
+        }, 50);
+    }
+
+    function updateScore(add) {
+        score += add; scoreEl.textContent = score;
+        if (score > bestScore) {
+            bestScore = score; bestScoreEl.textContent = bestScore;
+            localStorage.setItem('2048-advanced-best', bestScore);
+        }
+    }
+
+    function checkGameState() {
+        const activeTiles = tiles.filter(t => !t.isDeleted);
+        
+        // 勝利判定
+        if (!hasWon) {
+            const won = activeTiles.some(t => t.value >= CONFIG.winValue);
+            if (won) {
+                hasWon = true;
+                if (CONFIG.gameMode === 'classic') {
+                    showGameOverOverlay(true);
+                    return;
+                } else {
+                    if (!hasNotifiedEndlessWin) {
+                        showToast("🎉 達成 2048！無盡模式繼續！");
+                        hasNotifiedEndlessWin = true;
+                    }
+                }
+            }
+        }
+
+        // 失敗判定 (滿盤且無相鄰相同)
+        if (activeTiles.length === CONFIG.gridSize * CONFIG.gridSize) {
+            let canMove = false;
+            for (let r = 0; r < CONFIG.gridSize; r++) {
+                for (let c = 0; c < CONFIG.gridSize; c++) {
+                    const current = getTileAt(r, c);
+                    if (c < CONFIG.gridSize - 1 && current.value === getTileAt(r, c + 1).value) canMove = true;
+                    if (r < CONFIG.gridSize - 1 && current.value === getTileAt(r + 1, c).value) canMove = true;
+                }
+            }
+            if (!canMove) {
+                // 如果還有道具，提示玩家使用，不馬上 Game Over
+                if (items.undo > 0 || items.delete > 0 || items.swap > 0) {
+                    showToast("⚠️ 卡住了！快使用道具自救！");
+                } else {
+                    isGameOver = true; isPlaying = false;
+                    showGameOverOverlay(false);
+                }
+            }
+        }
+    }
+
+    function updatePowerupsUI() {
+        ['undo', 'swap', 'delete'].forEach(type => {
+            const btn = document.getElementById(`btn-${type}`);
+            const badge = document.getElementById(`badge-${type}`);
+            const count = items[type];
+            badge.textContent = count;
+            badge.style.display = count > 0 ? 'block' : 'none';
+            btn.disabled = count <= 0 && interactionMode !== type; 
+        });
+    }
+
+    function toggleInteractionMode(mode) {
+        if (interactionMode === mode) {
+            // 取消模式
+            cancelInteraction();
+            return;
+        }
+        if (items[mode] <= 0) return;
+
+        cancelInteraction(); // 清除之前的狀態
+        interactionMode = mode;
+        
+        document.getElementById(`btn-${mode}`).classList.add('active');
+        tilesContainer.classList.add('interactive');
+        
+        if (mode === 'swap') {
+            interactionMode = 'swap1';
+            showToast("請點擊【第一個】要交換的方塊");
+        } else if (mode === 'delete') {
+            showToast("請點擊要【刪除】的方塊");
+        }
+    }
+
+    function cancelInteraction() {
+        interactionMode = 'normal';
+        selectedTileForSwap = null;
+        tilesContainer.classList.remove('interactive');
+        document.querySelectorAll('.powerup-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tile').forEach(t => t.classList.remove('selected'));
+        updatePowerupsUI();
+    }
+
+    // 點擊方塊的委派事件
+    tilesContainer.addEventListener('click', (e) => {
+        if (interactionMode === 'normal') return;
+        const tileEl = e.target.closest('.tile');
+        if (!tileEl) return;
+        
+        const tileId = parseInt(tileEl.id.split('-')[1]);
+        const tileObj = tiles.find(t => t.id === tileId && !t.isDeleted);
+        if (!tileObj) return;
+
+        saveHistory(); // 使用道具前存檔
+
+        if (interactionMode === 'delete') {
+            items.delete--;
+            tileObj.isDeleted = true;
+            tileEl.style.transform = 'scale(0)';
+            setTimeout(() => tileEl.remove(), 200);
+            playSound('item');
+            cancelInteraction();
+            checkGameState();
+        } 
+        else if (interactionMode === 'swap1') {
+            selectedTileForSwap = tileObj;
+            tileEl.classList.add('selected');
+            interactionMode = 'swap2';
+            showToast("請點擊【第二個】要交換的方塊");
+            stateHistory.pop(); // 還沒用掉，先退還存檔
+        } 
+        else if (interactionMode === 'swap2') {
+            if (tileObj === selectedTileForSwap) {
+                // 取消選取
+                tileEl.classList.remove('selected');
+                interactionMode = 'swap1';
+                selectedTileForSwap = null;
+                showToast("取消選取，請重新點擊");
+                return;
+            }
+            // 執行交換
+            items.swap--;
+            let tempR = selectedTileForSwap.r; let tempC = selectedTileForSwap.c;
+            selectedTileForSwap.r = tileObj.r; selectedTileForSwap.c = tileObj.c;
+            tileObj.r = tempR; tileObj.c = tempC;
+            
+            // 更新位置
+            const pos1 = getPositionStyles(selectedTileForSwap.r, selectedTileForSwap.c);
+            selectedTileForSwap.element.style.top = pos1.top; selectedTileForSwap.element.style.left = pos1.left;
+            const pos2 = getPositionStyles(tileObj.r, tileObj.c);
+            tileObj.element.style.top = pos2.top; tileObj.element.style.left = pos2.left;
+            
+            playSound('item');
+            cancelInteraction();
+            checkGameState();
+        }
+    });
+
+    document.getElementById('btn-undo').addEventListener('click', () => {
+        if (interactionMode !== 'normal' && interactionMode !== 'undo') { cancelInteraction(); return; }
+        if (items.undo > 0 && stateHistory.length > 0) {
+            items.undo--;
+            restoreHistory();
+            updatePowerupsUI();
+            playSound('item');
+            if(isGameOver) { isGameOver = false; document.getElementById('game-over-overlay').classList.remove('active'); }
+        } else if (stateHistory.length === 0) {
+            showToast("沒有上一步可以返回了！");
+        }
+    });
+
+    document.getElementById('btn-swap').addEventListener('click', () => toggleInteractionMode('swap'));
+    document.getElementById('btn-delete').addEventListener('click', () => toggleInteractionMode('delete'));
+
+    function showGameOverOverlay(isWin) {
+        const overlay = document.getElementById('game-over-overlay');
+        const title = document.getElementById('overlay-title');
+        const msg = document.getElementById('overlay-msg');
+        const keepPlayingBtn = document.getElementById('keep-playing-btn');
+
+        if (isWin) {
+            title.textContent = "太棒了！"; msg.textContent = "您成功合成了 2048！";
+            overlay.className = "overlay active win";
+            keepPlayingBtn.style.display = "block";
+            playSound('item'); // 可以換成勝利音效
+        } else {
+            title.textContent = "遊戲結束"; msg.textContent = `最終分數: ${score}`;
+            overlay.className = "overlay active";
+            keepPlayingBtn.style.display = "none";
+        }
+    }
+
+    function startGame() {
+        initAudio();
+        
+        // 讀取設定
+        CONFIG.gridSize = parseInt(document.getElementById('setting-grid').value);
+        CONFIG.gameMode = document.getElementById('setting-mode').value;
+        
+        // 狀態重設
+        tilesContainer.innerHTML = '';
+        tiles = []; tileIdCounter = 0; stateHistory = [];
+        score = 0; scoreEl.textContent = '0';
+        isGameOver = false; hasWon = false; hasNotifiedEndlessWin = false;
+        isPlaying = true; isAnimating = false;
+        
+        items = { undo: 0, swap: 0, delete: 0 };
+        cancelInteraction();
+        
+        document.getElementById('start-overlay').classList.remove('active');
+        document.getElementById('game-over-overlay').classList.remove('active');
+        
+        initGridDOM();
+        addRandomTile();
+        addRandomTile();
+    }
+
+    document.getElementById('start-btn').addEventListener('click', startGame);
+    document.getElementById('retry-btn').addEventListener('click', startGame);
+    document.getElementById('keep-playing-btn').addEventListener('click', () => {
+        document.getElementById('game-over-overlay').classList.remove('active');
+        isPlaying = true; CONFIG.gameMode = 'endless'; // 強制轉為無盡
+    });
+
+    window.addEventListener('keydown', (e) => {
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
+        switch (e.key) {
+            case 'ArrowUp': case 'w': case 'W': attemptMove('up'); break;
+            case 'ArrowDown': case 's': case 'S': attemptMove('down'); break;
+            case 'ArrowLeft': case 'a': case 'A': attemptMove('left'); break;
+            case 'ArrowRight': case 'd': case 'D': attemptMove('right'); break;
+        }
+    }, { passive: false });
+
+    let touchStartX = 0; let touchStartY = 0;
+    gameBoard.addEventListener('touchstart', (e) => {
+        if (!isPlaying || isAnimating || interactionMode !== 'normal') return;
+        initAudio();
+        touchStartX = e.changedTouches[0].screenX; touchStartY = e.changedTouches[0].screenY;
+    }, { passive: true });
+
+    gameBoard.addEventListener('touchmove', (e) => { e.preventDefault(); }, { passive: false });
+
+    gameBoard.addEventListener('touchend', (e) => {
+        if (!isPlaying || isAnimating || interactionMode !== 'normal') return;
+        const dx = e.changedTouches[0].screenX - touchStartX;
+        const dy = e.changedTouches[0].screenY - touchStartY;
+        if (Math.abs(dx) > Math.abs(dy)) {
+            if (Math.abs(dx) > CONFIG.swipeThreshold) dx > 0 ? attemptMove('right') : attemptMove('left');
+        } else {
+            if (Math.abs(dy) > CONFIG.swipeThreshold) dy > 0 ? attemptMove('down') : attemptMove('up');
+        }
+    }, { passive: true });
+
+    // 初始化 UI 更新一次
+    updatePowerupsUI();
+</script>
+</body>
+</html>
